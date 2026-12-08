@@ -96,6 +96,17 @@ func consumerLabel(c *inventory.Consumer) string {
 	return s
 }
 
-func esc(s string) string { return strings.ReplaceAll(strings.ReplaceAll(s, `\`, `\\`), `"`, `\"`) }
+// esc makes a DOT quoted-string label: control characters become visible
+// escapes first (clean), then backslashes and quotes are escaped.
+func esc(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(clean(s))
+}
 
-func mmEsc(s string) string { return strings.ReplaceAll(s, `"`, "#quot;") }
+// mmEsc makes a Mermaid label. Labels are rendered as HTML and the syntax is
+// line-based, so control characters are neutralised (a newline would start a
+// new Mermaid statement) and the characters that matter to HTML and Mermaid
+// become numeric entity codes. The replacer works in one pass, so the "#" in
+// the codes it emits is never re-escaped.
+func mmEsc(s string) string {
+	return strings.NewReplacer(`#`, "#35;", `"`, "#34;", `&`, "#38;", `<`, "#60;", `>`, "#62;").Replace(clean(s))
+}

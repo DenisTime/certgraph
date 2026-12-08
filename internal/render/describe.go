@@ -8,8 +8,10 @@ import (
 	"crypto/rsa"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/DenisTime/certgraph/internal/analyze"
 	"github.com/DenisTime/certgraph/internal/inventory"
@@ -113,6 +115,7 @@ func summarizeLocations(ls []inventory.Location, max int) string {
 	}
 	var parts []string
 	for i, gr := range groups {
+		gr.label = clean(gr.label)
 		if i == max {
 			parts = append(parts, fmt.Sprintf("+%d more", len(groups)-max))
 			break
@@ -157,3 +160,25 @@ func quantumVulnerable(k keyAlg) bool {
 	}
 	return false
 }
+
+// clean makes text from certificates or cluster objects safe to print.
+// Subjects, SANs and object names are attacker-influenced: anyone who can
+// create a Secret can plant a certificate. Every non-printable rune (ANSI
+// escapes, newlines, bidi overrides like U+202E) becomes a visible Go escape
+// such as \x1b, so a crafted name cannot recolour the terminal, forge an extra
+// "critical" line, or hide itself.
+func clean(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if unicode.IsPrint(r) {
+			b.WriteRune(r)
+			continue
+		}
+		q := strconv.QuoteRune(r) // '\x1b'
+		b.WriteString(q[1 : len(q)-1])
+	}
+	return b.String()
+}
+
+// name is the printable label of a certificate.
+func name(c *inventory.Cert) string { return clean(c.Name()) }
