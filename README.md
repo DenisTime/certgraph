@@ -1,5 +1,7 @@
 # certgraph
 
+[![ci](https://github.com/DenisTime/certgraph/actions/workflows/ci.yml/badge.svg)](https://github.com/DenisTime/certgraph/actions/workflows/ci.yml)
+
 **Map every certificate and trust relationship in a Kubernetes cluster. Find what will break before it breaks.**
 
 `certgraph` finds every X.509 certificate a cluster holds: TLS Secrets, CA bundles in ConfigMaps,
