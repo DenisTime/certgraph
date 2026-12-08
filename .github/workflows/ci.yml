@@ -1,0 +1,51 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -race -coverpkg=./internal/...,./cmd/... -coverprofile=cover.out ./...
+      - run: go tool cover -func=cover.out | tail -1
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.12
+
+  # Builds a real kind cluster with cert-manager and planted faults, and checks
+  # that certgraph finds them.
+  e2e:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go install sigs.k8s.io/kind@v0.33.0
+      - run: hack/demo.sh up
+      - name: scan finds the planted faults
+        run: |
+          set +e
+          hack/demo.sh scan --fail-on critical | tee scan.txt
+          code=${PIPESTATUS[0]}
+          set -e
+          test "$code" -eq 2 || { echo "want exit 2 (critical finding), got $code"; exit 1; }
+          for f in TRUST_MISMATCH WEAK_KEY WEAK_SIGNATURE OUTLIVES_ISSUER CA_KEY_EXPOSED; do
+            grep -q "$f" scan.txt || { echo "missing $f"; exit 1; }
+          done
+          # The 1-hour certificate is healthy and must not be flagged.
+          ! grep -q 'EXPIRING_SOON.*payments' scan.txt
+      - run: hack/demo.sh impact platform-root-ca
+      - run: hack/demo.sh scan -o cbom > cbom.json && jq -e '.specVersion == "1.6"' cbom.json

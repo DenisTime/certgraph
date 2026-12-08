@@ -1,0 +1,58 @@
+# A validating webhook after a botched rotation: the serving certificate was
+# re-issued by a new CA, but the caBundle still holds the old CA. The real
+# kube-apiserver would reject every call. failurePolicy: Ignore and a
+# namespaceSelector that matches nothing keep this demo harmless.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: policy
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: policy-webhook
+  namespace: policy
+spec:
+  selector: {app: policy-webhook}
+  ports: [{port: 443, targetPort: 8443}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: policy-webhook
+  namespace: policy
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: policy-webhook}
+  template:
+    metadata:
+      labels: {app: policy-webhook}
+    spec:
+      containers:
+        - name: webhook
+          image: registry.k8s.io/pause:3.10
+          volumeMounts: [{name: certs, mountPath: /certs, readOnly: true}]
+      volumes:
+        - name: certs
+          secret: {secretName: policy-webhook-tls}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: policy
+webhooks:
+  - name: validate.policy.example.com
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    failurePolicy: Ignore
+    namespaceSelector:
+      matchLabels: {certgraph-demo: never-matches}
+    rules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [configmaps]
+    clientConfig:
+      service: {namespace: policy, name: policy-webhook, path: /validate}
+      caBundle: CA_BUNDLE_PLACEHOLDER

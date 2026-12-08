@@ -1,0 +1,79 @@
+# A realistic in-cluster PKI built with cert-manager:
+# self-signed root -> intermediate -> service certificates.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: platform-root-ca
+  namespace: cert-manager
+spec:
+  isCA: true
+  commonName: platform-root-ca
+  secretName: platform-root-ca
+  duration: 87600h # 10 years
+  privateKey: {algorithm: ECDSA, size: 384}
+  issuerRef: {name: selfsigned, kind: ClusterIssuer}
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: platform-root
+spec:
+  ca: {secretName: platform-root-ca}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: platform-intermediate-ca
+  namespace: cert-manager
+spec:
+  isCA: true
+  commonName: platform-intermediate-ca
+  secretName: platform-intermediate-ca
+  duration: 26280h # 3 years
+  privateKey: {algorithm: ECDSA, size: 256}
+  issuerRef: {name: platform-root, kind: ClusterIssuer}
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: platform-intermediate
+spec:
+  ca: {secretName: platform-intermediate-ca}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shop
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: checkout
+  namespace: shop
+spec:
+  secretName: checkout-tls
+  dnsNames: [checkout.shop.svc, checkout.shop.svc.cluster.local]
+  duration: 2160h # 90 days
+  privateKey: {algorithm: ECDSA, size: 256}
+  issuerRef: {name: platform-intermediate, kind: ClusterIssuer}
+---
+# Short-lived on purpose: 1 hour. certgraph must not flag it just for that.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: payments
+  namespace: shop
+spec:
+  secretName: payments-tls
+  dnsNames: [payments.shop.svc]
+  duration: 1h
+  renewBefore: 20m
+  privateKey: {algorithm: ECDSA, size: 256}
+  issuerRef: {name: platform-intermediate, kind: ClusterIssuer}
